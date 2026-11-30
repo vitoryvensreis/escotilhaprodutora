@@ -1,0 +1,64 @@
+name: Publicar Escotilha
+on:
+  push:
+    branches: [main]
+    paths: ['public/**', '.github/workflows/deploy.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: escotilha-producao
+  cancel-in-progress: false
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - name: Validar PHP, JS e rotas
+        shell: bash
+        run: |
+          set -euo pipefail
+          find public -name '*.php' -print0 | xargs -0 -n1 php -l
+          node --check public/assets/js/site.js
+          php -S 127.0.0.1:8080 -t public >/tmp/escotilha-test.log 2>&1 &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true' EXIT
+          for path in / /privacidade.php /termos.php /assets/css/site.css /assets/js/site.js /assets/img/logo_branca.svg /assets/img/logo_preta.svg /sitemap.xml; do
+            curl --retry 5 --retry-connrefused --retry-delay 1 -fsS "http://127.0.0.1:8080$path" -o /dev/null
+          done
+          curl -fsS http://127.0.0.1:8080/ | grep -q 'Deliveryzim'
+      - name: Publicar via SSH
+        shell: bash
+        env:
+          SSH_HOST: ${{ secrets.SSH_HOST }}
+          SSH_PORT: ${{ secrets.SSH_PORT }}
+          SSH_USER: ${{ secrets.SSH_USER }}
+          SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
+          SSH_KNOWN_HOSTS: ${{ secrets.SSH_KNOWN_HOSTS }}
+          DEPLOY_PATH: ${{ secrets.DEPLOY_PATH }}
+        run: |
+          set -euo pipefail
+          test "$SSH_USER" = escotilhaprodutora
+          test "$DEPLOY_PATH" = /home/escotilhaprodutora/htdocs/escotilhaprodutora.com
+          test -n "$SSH_HOST"
+          test -n "$SSH_PORT"
+          test -n "$SSH_PRIVATE_KEY"
+          test -n "$SSH_KNOWN_HOSTS"
+          umask 077
+          dir="$(mktemp -d)"
+          trap 'rm -rf "$dir"' EXIT
+          printf '%s\n' "$SSH_PRIVATE_KEY" > "$dir/key"
+          printf '%s\n' "$SSH_KNOWN_HOSTS" > "$dir/known_hosts"
+          opts=(-i "$dir/key" -p "$SSH_PORT" -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$dir/known_hosts" -o ConnectTimeout=15)
+          ssh "${opts[@]}" "$SSH_USER@$SSH_HOST" 'set -eu; test "$(id -un)" = escotilhaprodutora; test -w /home/escotilhaprodutora/htdocs/escotilhaprodutora.com; umask 077; mkdir -p "$HOME/backups/escotilha-deploy"; tar -czf "$HOME/backups/escotilha-deploy/site-$(date -u +%Y%m%dT%H%M%SZ)-$$.tar.gz" -C /home/escotilhaprodutora/htdocs/escotilhaprodutora.com .'
+          rsync -rlt --delay-updates --chmod=D755,F644 --exclude='.well-known/' -e "ssh -i $dir/key -p $SSH_PORT -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=$dir/known_hosts -o ConnectTimeout=15" public/ "$SSH_USER@$SSH_HOST:$DEPLOY_PATH/"
+      - name: Validar HTTPS em producao
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl --retry 4 --retry-all-errors --retry-delay 3 -fsSL https://escotilhaprodutora.com/ -o /tmp/escotilha-home.html
+          grep -q 'Histórias em movimento' /tmp/escotilha-home.html
+          for path in /privacidade.php /termos.php /assets/css/site.css /assets/js/site.js; do
+            curl -fsSL "https://escotilhaprodutora.com$path" -o /dev/null
+          done
