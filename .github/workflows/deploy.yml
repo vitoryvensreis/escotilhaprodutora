@@ -27,7 +27,8 @@ jobs:
           for path in / /privacidade.php /termos.php /assets/css/site.css /assets/js/site.js /assets/img/logo_branca.svg /assets/img/logo_preta.svg /sitemap.xml; do
             curl --retry 5 --retry-connrefused --retry-delay 1 -fsS "http://127.0.0.1:8080$path" -o /dev/null
           done
-          curl -fsS http://127.0.0.1:8080/ | grep -q 'Deliveryzim'
+          curl -fsS http://127.0.0.1:8080/ -o /tmp/escotilha-test-home.html
+          grep -q 'Deliveryzim' /tmp/escotilha-test-home.html
       - name: Publicar via SSH
         shell: bash
         env:
