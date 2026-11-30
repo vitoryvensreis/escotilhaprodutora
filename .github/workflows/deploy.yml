@@ -24,11 +24,15 @@ jobs:
           php -S 127.0.0.1:8080 -t public >/tmp/escotilha-test.log 2>&1 &
           pid=$!
           trap 'kill "$pid" 2>/dev/null || true' EXIT
-          for path in / /privacidade.php /termos.php /admin/ /assets/css/site.css /assets/js/site.js /assets/img/logo_branca.svg /assets/img/logo_preta.svg /sitemap.xml; do
+          for path in / /privacidade.php /termos.php /admin/ /video.php?v=DAyq4TY4QSQ /sitemap.php /assets/css/site.css /assets/js/site.js /assets/img/logo_branca.svg /assets/img/logo_preta.svg /sitemap.xml; do
             curl --retry 5 --retry-connrefused --retry-delay 1 -fsS "http://127.0.0.1:8080$path" -o /dev/null
           done
           curl -fsS http://127.0.0.1:8080/ -o /tmp/escotilha-test-home.html
           grep -q 'Histórias' /tmp/escotilha-test-home.html
+          grep -q 'video-dialog' /tmp/escotilha-test-home.html
+          grep -q 'rel="canonical"' /tmp/escotilha-test-home.html
+          curl -fsS http://127.0.0.1:8080/sitemap.php -o /tmp/escotilha-sitemap.xml
+          grep -q 'video:player_loc' /tmp/escotilha-sitemap.xml
       - name: Publicar via SSH
         shell: bash
         env:
